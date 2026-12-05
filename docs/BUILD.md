@@ -123,7 +123,7 @@ keyPassword=YOUR_KEY_PASSWORD
 
 ## 6. Continuous Integration (GitHub Actions)
 
-The workflow at `.github/workflows/android.yml` builds every push and pull request on `ubuntu-latest` using JDK 21, `android-actions/setup-android`, and `gradle/actions/setup-gradle`, running:
+The workflow at `.github/workflows/android.yml` builds every push and pull request on `ubuntu-latest` using JDK 21, the runner's Android SDK (`sdkmanager --licenses`), and `gradle/actions/setup-gradle`, running:
 
 ```sh
 ./gradlew assembleDebug assembleRelease lintDebug --stacktrace

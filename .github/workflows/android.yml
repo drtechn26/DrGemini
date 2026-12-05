@@ -21,11 +21,10 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Grant execute permission to gradlew
-        run: chmod +x gradlew
+      - name: Accept Android SDK licenses
+        run: |
+          set +o pipefail
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
