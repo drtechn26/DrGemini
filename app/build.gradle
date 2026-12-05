@@ -1,0 +1,100 @@
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+def ksPropsFile = rootProject.file('keystore.properties')
+def ksProps = new Properties()
+if (ksPropsFile.exists()) {
+    ksPropsFile.withInputStream { ksProps.load(it) }
+}
+
+def resolveKsValue = { String envKey, String propKey ->
+    def envVal = System.getenv(envKey)
+    if (envVal != null && !envVal.trim().isEmpty()) {
+        return envVal.trim()
+    }
+    def propVal = ksProps.getProperty(propKey)
+    return propVal != null ? propVal.trim() : null
+}
+
+def ksStorePath = resolveKsValue('DRGEMINI_KEYSTORE_FILE', 'storeFile')
+def ksStorePass = resolveKsValue('DRGEMINI_KEYSTORE_PASSWORD', 'storePassword')
+def ksKeyAlias = resolveKsValue('DRGEMINI_KEY_ALIAS', 'keyAlias')
+def ksKeyPass = resolveKsValue('DRGEMINI_KEY_PASSWORD', 'keyPassword')
+
+File ksFile = null
+if (ksStorePath != null && !ksStorePath.isEmpty()) {
+    def rootCandidate = rootProject.file(ksStorePath)
+    def moduleCandidate = file(ksStorePath)
+    ksFile = rootCandidate.exists() ? rootCandidate : moduleCandidate
+}
+
+def hasReleaseKeystore = ksFile != null && ksFile.exists()
+        && ksStorePass != null && !ksStorePass.isEmpty()
+        && ksKeyAlias != null && !ksKeyAlias.isEmpty()
+        && ksKeyPass != null && !ksKeyPass.isEmpty()
+
+android {
+    namespace 'com.drtechn.drgemini'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.drtechn.drgemini'
+        minSdk 28
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    if (hasReleaseKeystore) {
+        signingConfigs {
+            release {
+                storeFile ksFile
+                storePassword ksStorePass
+                keyAlias ksKeyAlias
+                keyPassword ksKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.findByName('release') ?: signingConfigs.debug
+            if (!hasReleaseKeystore) {
+                logger.lifecycle('[DrGemini] Release keystore not configured (keystore.properties / env); falling back to debug signing.')
+            }
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            minifyEnabled false
+            shrinkResources false
+        }
+    }
+
+    buildFeatures {
+        viewBinding true
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+dependencies {
+    implementation libs.androidx.core
+    implementation libs.androidx.appcompat
+    implementation libs.material
+    implementation libs.androidx.constraintlayout
+    implementation libs.androidx.webkit
+    implementation libs.androidx.browser
+    implementation libs.androidx.core.splashscreen
+}

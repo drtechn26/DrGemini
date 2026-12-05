@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DrGemini</string>
+    <string name="notif_channel_name">DrGemini Latar Belakang</string>
+    <string name="notif_channel_desc">Menjaga rendering WebView dan koneksi streaming Gemini tetap aktif saat berpindah aplikasi</string>
+    <string name="notif_title">DrGemini Aktif di Latar Belakang</string>
+    <string name="notif_text_online">Rendering &amp; koneksi streaming terjaga • Ketuk untuk kembali</string>
+    <string name="notif_text_offline">Koneksi terputus • Menunggu jaringan kembali</string>
+    <string name="notif_action_show_menu">Tampilkan Tombol</string>
+    <string name="notif_action_exit">Matikan</string>
+
+    <string name="control_panel_title">Kontrol DrGemini</string>
+    <string name="pill_content_desc">Buka panel kontrol DrGemini</string>
+    <string name="status_summary">FGS: %1$s • Lock: %2$s • Spoof: %3$s • %4$s</string>
+    <string name="status_active">Aktif</string>
+    <string name="status_inactive">Nonaktif</string>
+    <string name="status_on">ON</string>
+    <string name="status_off">OFF</string>
+    <string name="mode_desktop">Desktop</string>
+    <string name="mode_mobile">Mobile</string>
+
+    <string name="battery_unrestricted">Baterai: Tanpa Batasan (Optimal)</string>
+    <string name="battery_restricted">Baterai: Dibatasi Sistem (Ketuk untuk Bebaskan)</string>
+    <string name="btn_battery_unrestricted">Bebaskan dari Optimasi Baterai</string>
+
+    <string name="switch_keep_alive">Keep-Alive Latar Belakang (FGS + WakeLock + Wi-Fi)</string>
+    <string name="switch_spoof_visibility">Spoofing Visibilitas (Anti-Freeze &amp; Heartbeat)</string>
+    <string name="switch_desktop_mode">Mode Desktop (Fitur Penuh &amp; Alternatif Login)</string>
+    <string name="switch_keep_screen_on">Tahan Layar Tetap Menyala Saat Dibuka</string>
+
+    <string name="btn_new_chat">Chat Baru</string>
+    <string name="btn_reload">Muat Ulang</string>
+    <string name="btn_copy_url">Salin URL</string>
+    <string name="btn_clear_cache">Hapus Cache</string>
+    <string name="btn_hide_pill">Sembunyikan Tombol Tepi (Buka via Notifikasi)</string>
+    <string name="btn_exit_app">Keluar &amp; Matikan Service Latar Belakang</string>
+
+    <string name="chooser_select_file">Pilih file atau gambar</string>
+    <string name="toast_url_copied">URL disalin</string>
+    <string name="toast_cache_cleared">Cache dibersihkan (sesi login tetap aman)</string>
+    <string name="toast_pill_hidden">Ketuk \'Tampilkan Tombol\' di notifikasi untuk memunculkan lagi</string>
+    <string name="toast_preparing_download">Menyiapkan unduhan...</string>
+    <string name="toast_saving_download">Menyimpan unduhan...</string>
+    <string name="toast_downloading">Mengunduh %1$s...</string>
+    <string name="toast_download_cancelled">Unduhan dibatalkan</string>
+    <string name="toast_download_saved">Tersimpan: %1$s</string>
+    <string name="toast_saved_downloads_dir">Disimpan ke Downloads/DrGemini/%1$s</string>
+    <string name="toast_download_failed">Gagal mengunduh (%1$s)</string>
+    <string name="toast_download_start_failed">Gagal memulai unduhan</string>
+    <string name="toast_save_failed">Gagal menyimpan file unduhan</string>
+    <string name="toast_no_browser">Tidak ada aplikasi untuk membuka tautan</string>
+    <string name="toast_renderer_recovered">Renderer dipulihkan otomatis</string>
+    <string name="toast_battery_manual">Buka Pengaturan &gt; Aplikasi &gt; DrGemini &gt; Baterai &gt; Tanpa Batasan</string>
+    <string name="toast_shared_text_ready">Teks disalin &amp; dikirim ke kolom prompt Gemini</string>
+    <string name="toast_fgs_failed">Service latar belakang diblokir sistem (cek notifikasi &amp; baterai)</string>
+</resources>

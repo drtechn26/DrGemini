@@ -1,0 +1,13 @@
+# Copy this file to `local.properties` only if Android Studio has not generated it
+# and `ANDROID_HOME` / `ANDROID_SDK_ROOT` is not set in your shell environment.
+# Do NOT commit `local.properties` to Git.
+#
+# Linux:
+# sdk.dir=/home/USER/Android/Sdk
+#
+# macOS:
+# sdk.dir=/Users/USER/Library/Android/sdk
+#
+# Windows (escape backslashes or use forward slashes):
+# sdk.dir=C:\\Users\\USER\\AppData\\Local\\Android\\Sdk
+# sdk.dir=C:/Users/USER/AppData/Local/Android/Sdk

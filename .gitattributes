@@ -1,0 +1,18 @@
+# Normalize line endings across Windows, macOS, and Linux clones
+* text=auto eol=lf
+
+# Windows batch scripts must retain CRLF
+*.bat text eol=crlf
+
+# Shell scripts and Gradle wrapper must retain LF
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Binary assets
+*.jar binary
+*.webp binary
+*.png binary
+*.jpg binary
+*.jks binary
+*.keystore binary
+*.p12 binary

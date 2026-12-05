@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DrGemini</string>
+    <string name="notif_channel_name">DrGemini Background</string>
+    <string name="notif_channel_desc">Keeps WebView rendering and Gemini streaming connections active when switching apps</string>
+    <string name="notif_title">DrGemini Active in Background</string>
+    <string name="notif_text_online">Rendering &amp; streaming protected • Tap to return</string>
+    <string name="notif_text_offline">Connection lost • Waiting for network</string>
+    <string name="notif_action_show_menu">Show Menu</string>
+    <string name="notif_action_exit">Stop</string>
+
+    <string name="control_panel_title">DrGemini Controls</string>
+    <string name="pill_content_desc">Open DrGemini control panel</string>
+    <string name="status_summary">FGS: %1$s • Lock: %2$s • Spoof: %3$s • %4$s</string>
+    <string name="status_active">Active</string>
+    <string name="status_inactive">Inactive</string>
+    <string name="status_on">ON</string>
+    <string name="status_off">OFF</string>
+    <string name="mode_desktop">Desktop</string>
+    <string name="mode_mobile">Mobile</string>
+
+    <string name="battery_unrestricted">Battery: Unrestricted (Optimal)</string>
+    <string name="battery_restricted">Battery: Restricted by System (Tap to Allow)</string>
+    <string name="btn_battery_unrestricted">Allow Unrestricted Battery</string>
+
+    <string name="switch_keep_alive">Background Keep-Alive (FGS + WakeLock + Wi-Fi)</string>
+    <string name="switch_spoof_visibility">Visibility Spoofing (Anti-Freeze &amp; Heartbeat)</string>
+    <string name="switch_desktop_mode">Desktop Mode (Full Features &amp; Login Alt)</string>
+    <string name="switch_keep_screen_on">Keep Screen Awake While Open</string>
+
+    <string name="btn_new_chat">New Chat</string>
+    <string name="btn_reload">Reload</string>
+    <string name="btn_copy_url">Copy URL</string>
+    <string name="btn_clear_cache">Clear Cache</string>
+    <string name="btn_hide_pill">Hide Edge Button (Restore via Notification)</string>
+    <string name="btn_exit_app">Exit &amp; Stop Background Service</string>
+
+    <string name="chooser_select_file">Select file or image</string>
+    <string name="toast_url_copied">URL copied</string>
+    <string name="toast_cache_cleared">Cache cleared (login session kept)</string>
+    <string name="toast_pill_hidden">Tap \'Show Menu\' in the notification to restore it</string>
+    <string name="toast_preparing_download">Preparing download...</string>
+    <string name="toast_saving_download">Saving download...</string>
+    <string name="toast_downloading">Downloading %1$s...</string>
+    <string name="toast_download_cancelled">Download cancelled</string>
+    <string name="toast_download_saved">Saved: %1$s</string>
+    <string name="toast_saved_downloads_dir">Saved to Downloads/DrGemini/%1$s</string>
+    <string name="toast_download_failed">Download failed (%1$s)</string>
+    <string name="toast_download_start_failed">Failed to start download</string>
+    <string name="toast_save_failed">Failed to save downloaded file</string>
+    <string name="toast_no_browser">No app available to open this link</string>
+    <string name="toast_renderer_recovered">Renderer recovered automatically</string>
+    <string name="toast_battery_manual">Open Settings &gt; Apps &gt; DrGemini &gt; Battery &gt; Unrestricted</string>
+    <string name="toast_shared_text_ready">Text copied &amp; sent to Gemini prompt</string>
+    <string name="toast_fgs_failed">Background service blocked by system (check notification &amp; battery)</string>
+</resources>
