@@ -70,7 +70,7 @@ Untuk diagram lengkap, alur download, dan detail teknis tiap modul, lihat [docs/
 - **Passkey / WebAuthn & Popup OAuth:** Mengaktifkan `WEB_AUTHENTICATION_SUPPORT_FOR_APP` dan menangani `window.open()` login/OAuth di `Dialog` WebView dalam aplikasi.
 - **Routing Host Cerdas & `intent://`:** Menjaga domain Google (`google.com`, `*.google.com`, `google.<tld>`, `accounts.youtube.com`, `googleusercontent.com`, `googleapis.com`, `gstatic.com`) tetap di dalam aplikasi sementara tautan eksternal (termasuk `play.google.com` & `maps.google.com`) dibuka lewat Chrome Custom Tabs, lengkap dengan penanganan `browser_fallback_url` pada URI `intent://`.
 - **Unduhan File & ZIP Terautentikasi:** Mengunduh file berautentikasi (mis. arsip `.zip` di `contribution.usercontent.google.com`) langsung dengan cookie `CookieManager` hingga 10 kali redirect lalu menyimpannya lewat dialog **Simpan Sebagai** (`ACTION_CREATE_DOCUMENT`), dengan fallback ke `DownloadManager`.
-- **Dukungan URL `blob:` & `data:`:** Bridge `@JavascriptInterface` (`DrGeminiBridge`) menyimpan ekspor `blob:` dan `data:` langsung ke folder `Downloads/DrGemini/`.
+- **Dukungan URL `blob:` & `data:`:** Bridge `DrGeminiBridge` yang dibatasi origin (`WebMessageListener` + token sekali pakai) mengalirkan unduhan `blob:` per potongan (*chunk*) dan `data:` langsung ke folder `Downloads/DrGemini/` secara hemat RAM.
 
 ### Kemudahan Penggunaan & Integrasi Sistem
 - **Target Share & Seleksi Teks:** Mendaftarkan `ACTION_SEND` (`text/plain`) dan `ACTION_PROCESS_TEXT` (`text/plain`) agar teks yang dibagikan atau diblok dari aplikasi lain otomatis disalin ke clipboard dan disisipkan ke kolom prompt Gemini.
@@ -95,7 +95,7 @@ Untuk diagram lengkap, alur download, dan detail teknis tiap modul, lihat [docs/
 | Jetpack WebKit | `androidx.webkit:webkit:1.18.0` |
 | AndroidX Browser | `androidx.browser:browser:1.10.0` |
 | Core SplashScreen | `androidx.core:core-splashscreen:1.2.0` |
-| Core / AppCompat / Material / ConstraintLayout | `1.17.0` / `1.7.1` / `1.13.0` / `2.2.1` |
+| Core / AppCompat / Material | `1.17.0` / `1.7.1` / `1.13.0` |
 
 ---
 
@@ -128,14 +128,13 @@ DrGemini/
 |       |       `-- UserAgentHelper.java              # Builder dinamis Chromium UA & metadata Sec-CH-UA
 |       `-- res/
 |           |-- drawable/                             # Drawable UI flat & ikon vektor Gemini
-|           |-- drawable-v24/                         # Drawable foreground ikon adaptif
 |           |-- layout/                               # activity_main.xml & bottom_sheet_controls.xml
 |           |-- mipmap-anydpi-v26/                    # Ikon launcher adaptif & monokrom
 |           |-- mipmap-{mdpi..xxxhdpi}/               # Aset ikon raster berbagai kepadatan
 |           |-- raw/keep_drgemini.xml                 # Aturan keep resource R8
 |           |-- values/                               # String default Inggris, warna terang & tema
 |           |-- values-in/                            # String Bahasa Indonesia
-|           |-- values-night/                         # Warna & tema mode gelap
+|           |-- values-night/                         # Warna mode gelap (AppTheme berbasis DayNight)
 |           `-- xml/                                  # file_paths.xml (FileProvider), aturan backup & ekstraksi
 |-- docs/
 |   |-- ARCHITECTURE.md                               # Dokumentasi teknis arsitektur & diagram Mermaid

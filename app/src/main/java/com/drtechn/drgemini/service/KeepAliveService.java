@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat;
 import com.drtechn.drgemini.MainActivity;
 import com.drtechn.drgemini.R;
 import com.drtechn.drgemini.config.LocaleHelper;
+import com.drtechn.drgemini.config.PrefManager;
 import com.drtechn.drgemini.webview.PersistentWebView;
 import com.drtechn.drgemini.webview.PersistentWebViewManager;
 
@@ -52,22 +53,21 @@ public class KeepAliveService extends Service {
     public static final String EXTRA_SHOW_PILL = "com.drtechn.drgemini.extra.SHOW_PILL";
 
     private static volatile boolean sRunning = false;
-    private static volatile boolean sWakeLockHeld = false;
-    private static volatile boolean sAppInForeground = true;
+    private static volatile boolean sAppInForeground = false;
     private static volatile KeepAliveService sActiveService;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private PowerManager.WakeLock wakeLock;
+    private volatile PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
-    private boolean isOnline = true;
+    private volatile boolean isOnline = true;
     private long lastWakeLockRenewElapsedMs = 0L;
 
     private final Runnable heartbeatRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!sRunning || sAppInForeground) {
+            if (!sRunning || sAppInForeground || sActiveService != KeepAliveService.this) {
                 return;
             }
             acquireLocks(false);
@@ -84,14 +84,16 @@ public class KeepAliveService extends Service {
     }
 
     public static boolean isWakeLockHeld() {
-        return sWakeLockHeld;
+        KeepAliveService svc = sActiveService;
+        PowerManager.WakeLock wl = svc != null ? svc.wakeLock : null;
+        return wl != null && wl.isHeld();
     }
 
     public static void setAppInForeground(boolean inForeground) {
         sAppInForeground = inForeground;
         KeepAliveService svc = sActiveService;
         if (svc != null) {
-            svc.syncHeartbeatSchedule();
+            svc.syncHeartbeatSchedule(true);
         }
     }
 
@@ -156,15 +158,20 @@ public class KeepAliveService extends Service {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
+        if (intent == null && !new PrefManager(this).isKeepAliveEnabled()) {
+            stopServiceCleanly(false, startId);
+            return START_NOT_STICKY;
+        }
+
         String action = intent != null ? intent.getAction() : ACTION_START;
 
         if (ACTION_STOP.equals(action)) {
-            stopServiceCleanly(false);
+            stopServiceCleanly(false, startId);
             return START_NOT_STICKY;
         }
 
         if (ACTION_EXIT_ALL.equals(action)) {
-            stopServiceCleanly(true);
+            stopServiceCleanly(true, -1);
             return START_NOT_STICKY;
         }
 
@@ -174,28 +181,32 @@ public class KeepAliveService extends Service {
                 updateNotification();
                 return START_STICKY;
             }
-            stopSelf();
+            stopSelf(startId);
             return START_NOT_STICKY;
         }
 
         if (!startInForeground()) {
             sRunning = false;
+            mainHandler.removeCallbacksAndMessages(null);
             releaseLocks();
-            stopSelf();
+            stopSelf(startId);
             return START_NOT_STICKY;
         }
 
+        if (networkCallback == null) {
+            registerNetworkMonitor();
+        }
         sRunning = true;
         acquireLocks(true);
-        syncHeartbeatSchedule();
+        syncHeartbeatSchedule(false);
         return START_STICKY;
     }
 
-    private void syncHeartbeatSchedule() {
+    private void syncHeartbeatSchedule(boolean forceLockRenew) {
         mainHandler.post(() -> {
             mainHandler.removeCallbacks(heartbeatRunnable);
-            if (sRunning && !sAppInForeground) {
-                acquireLocks(true);
+            if (sActiveService == KeepAliveService.this && sRunning && !sAppInForeground) {
+                acquireLocks(forceLockRenew);
                 mainHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS);
             }
         });
@@ -289,9 +300,7 @@ public class KeepAliveService extends Service {
                 wakeLock.acquire(WAKELOCK_LEASE_MS);
                 lastWakeLockRenewElapsedMs = now;
             }
-            sWakeLockHeld = wakeLock != null && wakeLock.isHeld();
         } catch (Throwable t) {
-            sWakeLockHeld = false;
             Log.w(TAG, "Unable to acquire WakeLock", t);
         }
 
@@ -321,7 +330,6 @@ public class KeepAliveService extends Service {
             }
         } catch (Throwable ignored) {
         }
-        sWakeLockHeld = false;
         try {
             if (wifiLock != null && wifiLock.isHeld()) {
                 wifiLock.release();
@@ -370,9 +378,9 @@ public class KeepAliveService extends Service {
         }
     }
 
-    private void stopServiceCleanly(boolean exitWholeApp) {
+    private void stopServiceCleanly(boolean exitWholeApp, int startId) {
         sRunning = false;
-        mainHandler.removeCallbacks(heartbeatRunnable);
+        mainHandler.removeCallbacksAndMessages(null);
         releaseLocks();
         unregisterNetworkMonitor();
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
@@ -383,7 +391,11 @@ public class KeepAliveService extends Service {
             sendBroadcast(exitBroadcast);
             PersistentWebViewManager.getInstance().destroyPermanently();
         }
-        stopSelf();
+        if (startId > 0) {
+            stopSelf(startId);
+        } else {
+            stopSelf();
+        }
     }
 
     @Override
@@ -392,7 +404,7 @@ public class KeepAliveService extends Service {
         if (sActiveService == this) {
             sActiveService = null;
         }
-        mainHandler.removeCallbacks(heartbeatRunnable);
+        mainHandler.removeCallbacksAndMessages(null);
         releaseLocks();
         unregisterNetworkMonitor();
         super.onDestroy();

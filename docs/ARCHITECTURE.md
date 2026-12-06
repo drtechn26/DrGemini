@@ -14,7 +14,7 @@ flowchart TD
     Activity["MainActivity\n(Edge-to-Edge Host)"] -->|attachOrCreate / detach| Manager
     Manager -->|wraps MutableContextWrapper| WebView["PersistentWebView\n(WebView Subclass)"]
     Manager -->|injects DOCUMENT_START_SCRIPT| Spoof["SpoofScripts\n(JS Spoof + Web Lock + rAF)"]
-    Manager -->|adds @JavascriptInterface| Bridge["DrGeminiBridge\n(MediaStore Exporter)"]
+    Manager -->|scopes WebMessageListener / token bridge| Bridge["DrGeminiBridge\n(Chunked MediaStore Exporter)"]
     Manager -->|sets UA + Sec-CH-UA| UA["UserAgentHelper"]
 
     Service -->|4000ms heartbeat| WebView
@@ -62,7 +62,7 @@ Registered via `WebViewCompat.addDocumentStartJavaScript()` strictly for origin 
 
 ### Layer 5 — Singleton WebView Detach/Reattach (`webview/PersistentWebViewManager.java`)
 - Instantiates `PersistentWebView` with a `MutableContextWrapper`.
-- On `MainActivity.onDestroy()` (when not `exitingCleanly`, e.g., configuration change or system activity eviction), `detachForActivityDestroy()` swaps in a safe `DETACHED_CLIENT`, removes the `WebView` from its parent container, and resets the base context to `ApplicationContext` without destroying the WebView or dropping active Gemini streams.
+- On `MainActivity.onDestroy()` (when not `exitingCleanly`, e.g., configuration change or system activity eviction), `detachForActivityDestroy()` swaps in a safe `detachedClient`, removes the `WebView` from its parent container, and resets the base context to `ApplicationContext` without destroying the WebView or dropping active Gemini streams.
 - On next `MainActivity.onCreate()`, `attachOrCreate()` rebinds the live `Activity` context and reattaches the existing WebView instantly.
 
 ---
@@ -87,9 +87,9 @@ Registered via `WebViewCompat.addDocumentStartJavaScript()` strictly for origin 
 
 ```mermaid
 flowchart LR
-    DL["WebView DownloadListener"] -->|blob: URL| Blob["SpoofScripts.buildBlobDownloadJs()\nfetch -> FileReader -> Base64"]
+    DL["WebView DownloadListener"] -->|blob: URL| Blob["SpoofScripts.buildBlobDownloadJs()\n384 KiB Blob.slice -> chunked stream"]
     DL -->|data: URL| Data["PersistentWebViewManager\n.saveDataUrlDirectly()"]
-    Blob --> Bridge["DrGeminiBridge.saveBase64File()"]
+    Blob --> Bridge["DrGeminiBridge (Token + Origin Scoped)"]
     Data --> Bridge
     Bridge -->|API 29+| MediaStore["MediaStore.Downloads\nDownloads/DrGemini/"]
     Bridge -->|API 28| LegacyDir["Public Downloads/DrGemini/"]

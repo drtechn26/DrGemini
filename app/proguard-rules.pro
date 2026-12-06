@@ -20,6 +20,7 @@
 -keep class androidx.webkit.** { *; }
 -keep interface androidx.webkit.** { *; }
 -keep class * implements androidx.webkit.WebViewOutcomeReceiver { *; }
+-keep class * implements androidx.webkit.WebViewCompat$WebMessageListener { *; }
 
 # Pertahankan komponen manifest & kelas inti persistensi latar belakang DrGemini
 -keep class com.drtechn.drgemini.DrGeminiApp { *; }

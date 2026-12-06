@@ -81,6 +81,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -100,6 +101,8 @@ public class MainActivity extends AppCompatActivity {
     private static final String TAG = "MainActivity";
     private static final long MAX_SPLASH_HOLD_MS = 1200L;
     private static final long CAPTURE_RETENTION_MS = 24L * 60L * 60L * 1000L;
+    // WeakReference: penanda instance foreground tanpa menahan Activity (hindari StaticFieldLeak)
+    private static WeakReference<MainActivity> sForegroundInstance = new WeakReference<>(null);
 
     private ActivityMainBinding binding;
     private PrefManager prefs;
@@ -233,7 +236,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         String currentUrl = webView.getUrl();
-        if (currentUrl == null || !currentUrl.startsWith("https://gemini.google.com")) {
+        if (!PersistentWebViewManager.isAllowedBridgeUrl(currentUrl)) {
             return;
         }
         String textToSend = pendingSharedText;
@@ -488,7 +491,7 @@ public class MainActivity extends AppCompatActivity {
         wv.setWebViewClient(new GeminiWebViewClient());
         wv.setWebChromeClient(new GeminiWebChromeClient());
         wv.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) ->
-                handleDownload(url, userAgent, contentDisposition, mimetype));
+                handleDownload(wv, wv.getUrl(), url, userAgent, contentDisposition, mimetype));
     }
 
     private void ensureKeepAliveServiceRunning() {
@@ -646,6 +649,9 @@ public class MainActivity extends AppCompatActivity {
         sheet.btnExitApp.setOnClickListener(v -> {
             dialog.dismiss();
             exitingCleanly = true;
+            if (sForegroundInstance.get() == this) {
+                sForegroundInstance = new WeakReference<>(null);
+            }
             KeepAliveService.setAppInForeground(false);
             KeepAliveService.stop(this);
             PersistentWebViewManager.getInstance().destroyPermanently();
@@ -724,21 +730,63 @@ public class MainActivity extends AppCompatActivity {
         sheet.btnExitApp.setText(l.getString(R.string.btn_exit_app));
     }
 
-    private void handleDownload(String url, String userAgent, String contentDisposition, String mimetype) {
+    private void handleDownload(
+            @Nullable WebView sourceView,
+            @Nullable String sourceUrl,
+            String url,
+            String userAgent,
+            String contentDisposition,
+            String mimetype
+    ) {
         if (url == null || url.isEmpty()) return;
 
         String fileName = extractFileName(url, contentDisposition, mimetype);
         String resolvedMime = inferMimeType(fileName, mimetype);
 
-        if (url.startsWith("blob:") && webView != null) {
-            webView.evaluateJavascript(SpoofScripts.buildBlobDownloadJs(url, fileName, resolvedMime), null);
-            Toast.makeText(this, loc().getString(R.string.toast_preparing_download), Toast.LENGTH_SHORT).show();
+        if (url.regionMatches(true, 0, "blob:", 0, 5)) {
+            if (sourceView == webView
+                    && webView != null
+                    && PersistentWebViewManager.isAllowedBridgeUrl(sourceUrl)
+                    && PersistentWebViewManager.isAllowedBlobUrl(url)) {
+                PersistentWebViewManager manager = PersistentWebViewManager.getInstance();
+                manager.updateActiveMainFrameUrl(sourceUrl);
+                String token = manager.authorizeBlobDownload(fileName, resolvedMime);
+                if (token != null) {
+                    Context appCtx = getApplicationContext();
+                    String preparingMsg = loc().getString(R.string.toast_preparing_download);
+                    webView.evaluateJavascript(
+                            SpoofScripts.buildBlobDownloadJs(url, token, resolvedMime),
+                            result -> {
+                                if ("\"STARTED\"".equals(result)) {
+                                    Toast.makeText(appCtx, preparingMsg, Toast.LENGTH_SHORT).show();
+                                } else {
+                                    manager.abortBlobDownload(token);
+                                }
+                            }
+                    );
+                    return;
+                }
+            }
+            Toast.makeText(this, loc().getString(R.string.toast_download_start_failed), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (url.startsWith("data:")) {
-            PersistentWebViewManager.getInstance().saveDataUrlDirectly(url, fileName, resolvedMime);
-            Toast.makeText(this, loc().getString(R.string.toast_saving_download), Toast.LENGTH_SHORT).show();
+        if (url.regionMatches(true, 0, "data:", 0, 5)) {
+            if (sourceView == webView
+                    && webView != null
+                    && PersistentWebViewManager.isAllowedBridgeUrl(sourceUrl)) {
+                PersistentWebViewManager manager = PersistentWebViewManager.getInstance();
+                manager.updateActiveMainFrameUrl(sourceUrl);
+                if (manager.saveDataUrlDirectly(url, fileName, resolvedMime)) {
+                    Toast.makeText(this, loc().getString(R.string.toast_saving_download), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
+            Toast.makeText(this, loc().getString(R.string.toast_download_start_failed), Toast.LENGTH_SHORT).show();
             return;
+        }
+
+        if (sourceView == webView && webView != null) {
+            PersistentWebViewManager.getInstance().updateActiveMainFrameUrl(sourceUrl);
         }
 
         try {
@@ -905,6 +953,9 @@ public class MainActivity extends AppCompatActivity {
                 String raw = mPlain.group(1).trim();
                 if (!raw.isEmpty()) return sanitizeDownloadName(raw);
             }
+        }
+        if (url.regionMatches(true, 0, "data:", 0, 5)) {
+            return "";
         }
         String guessed = URLUtil.guessFileName(url, contentDisposition, mimetype);
         if (mimetype != null) {
@@ -1103,12 +1154,14 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        sForegroundInstance = new WeakReference<>(this);
         KeepAliveService.setAppInForeground(true);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        sForegroundInstance = new WeakReference<>(this);
         KeepAliveService.setAppInForeground(true);
         if (webView != null) {
             webView.ensureActiveForBackground();
@@ -1135,7 +1188,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
-        KeepAliveService.setAppInForeground(false);
+        if (sForegroundInstance.get() == this) {
+            sForegroundInstance = new WeakReference<>(null);
+            KeepAliveService.setAppInForeground(false);
+        }
         if (webView != null && !exitingCleanly) {
             webView.ensureActiveForBackground();
         }
@@ -1143,6 +1199,10 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (sForegroundInstance.get() == this) {
+            sForegroundInstance = new WeakReference<>(null);
+            KeepAliveService.setAppInForeground(false);
+        }
         try {
             unregisterReceiver(serviceControlReceiver);
         } catch (Throwable ignored) {
@@ -1228,17 +1288,25 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public void onPageCommitVisible(WebView view, String url) {
             super.onPageCommitVisible(view, url);
+            PersistentWebViewManager.getInstance().updateActiveMainFrameUrl(url);
             isFirstFrameCommitted = true;
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            super.doUpdateVisitedHistory(view, url, isReload);
+            PersistentWebViewManager.getInstance().updateActiveMainFrameUrl(url);
         }
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             super.onPageStarted(view, url, favicon);
+            PersistentWebViewManager.getInstance().updateActiveMainFrameUrl(url);
             binding.topProgressBar.setVisibility(View.VISIBLE);
             binding.topProgressBar.setProgress(15);
 
             // Injeksi idempoten selalu dijalankan sebagai pengaman ganda di build Release
-            if (url != null && url.startsWith("https://gemini.google.com")) {
+            if (PersistentWebViewManager.isAllowedBridgeUrl(url)) {
                 view.evaluateJavascript(SpoofScripts.VISIBILITY_SPOOF_AND_RAF_KEEPALIVE_JS, null);
                 view.evaluateJavascript(SpoofScripts.setSpoofToggleJs(prefs.isSpoofVisibilityEnabled()), null);
             }
@@ -1247,9 +1315,10 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public void onPageFinished(WebView view, String url) {
             super.onPageFinished(view, url);
+            PersistentWebViewManager.getInstance().updateActiveMainFrameUrl(url);
             isFirstFrameCommitted = true;
             binding.topProgressBar.setVisibility(View.GONE);
-            if (url != null && url.startsWith("https://gemini.google.com")) {
+            if (PersistentWebViewManager.isAllowedBridgeUrl(url)) {
                 view.evaluateJavascript(SpoofScripts.VISIBILITY_SPOOF_AND_RAF_KEEPALIVE_JS, null);
                 view.evaluateJavascript(SpoofScripts.setSpoofToggleJs(prefs.isSpoofVisibilityEnabled()), null);
                 deliverPendingSharedTextIfReady();
@@ -1417,8 +1486,9 @@ public class MainActivity extends AppCompatActivity {
             });
 
             popupWebView.setDownloadListener((url, ua, cd, mime, len) -> {
+                String popupUrl = popupWebView.getUrl();
                 dismissPopupDialog();
-                handleDownload(url, ua, cd, mime);
+                handleDownload(popupWebView, popupUrl, url, ua, cd, mime);
             });
 
             popupWebView.setWebViewClient(new WebViewClient() {

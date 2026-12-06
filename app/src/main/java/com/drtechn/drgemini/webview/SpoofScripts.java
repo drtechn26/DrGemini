@@ -167,23 +167,133 @@ public final class SpoofScripts {
                 "})();";
     }
 
-    public static String buildBlobDownloadJs(String blobUrl, String fileName, String mimeType) {
+    public static String buildBlobDownloadJs(String blobUrl, String token, String mimeType) {
         String safeUrl = escapeJs(blobUrl);
-        String safeName = escapeJs(fileName);
+        String safeToken = escapeJs(token);
         String safeMime = escapeJs(mimeType);
         return "(function() {" +
-                "  fetch('" + safeUrl + "')" +
-                "    .then(function(r) { return r.blob(); })" +
-                "    .then(function(b) {" +
-                "      var reader = new FileReader();" +
-                "      reader.onloadend = function() {" +
-                "        if (window.DrGeminiBridge && typeof reader.result === 'string') {" +
-                "          window.DrGeminiBridge.saveBase64File(reader.result, '" + safeName + "', '" + safeMime + "');" +
+                "  var bridge = window.DrGeminiBridge;" +
+                "  if (!bridge) return 'NO_BRIDGE';" +
+                "  var usePostMessage = typeof bridge.postMessage === 'function';" +
+                "  if (!usePostMessage && typeof bridge.beginBlobSave !== 'function') return 'NO_BRIDGE';" +
+                "  if (typeof fetch !== 'function' || typeof FileReader !== 'function') return 'UNSUPPORTED';" +
+                "  var token = '" + safeToken + "';" +
+                "  var fallbackMime = '" + safeMime + "'.replace(/[\\r\\n]+/g, '');" +
+                "  var CHUNK_SIZE = 393216;" +
+
+                "  var sendPostMsg = function(payload) {" +
+                "    return new Promise(function(resolve, reject) {" +
+                "      if (!window.__drGeminiBridgePending) {" +
+                "        window.__drGeminiBridgePending = new Map();" +
+                "      }" +
+                "      if (window.__drGeminiBridgeBound !== bridge) {" +
+                "        bridge.onmessage = function(ev) {" +
+                "          var data = ev && typeof ev.data === 'string' ? ev.data : '';" +
+                "          var sep = data.indexOf('|');" +
+                "          if (sep <= 0) return;" +
+                "          var tk = data.substring(0, sep);" +
+                "          var status = data.substring(sep + 1);" +
+                "          var waiter = window.__drGeminiBridgePending.get(tk);" +
+                "          if (waiter) {" +
+                "            window.__drGeminiBridgePending.delete(tk);" +
+                "            waiter(status);" +
+                "          }" +
+                "        };" +
+                "        window.__drGeminiBridgeBound = bridge;" +
+                "      }" +
+                "      var timer = setTimeout(function() {" +
+                "        window.__drGeminiBridgePending.delete(token);" +
+                "        reject(new Error('Bridge timeout'));" +
+                "      }, 30000);" +
+                "      window.__drGeminiBridgePending.set(token, function(status) {" +
+                "        clearTimeout(timer);" +
+                "        if (status === 'OK' || status === 'DONE') {" +
+                "          resolve(status);" +
+                "        } else {" +
+                "          reject(new Error('Bridge status: ' + status));" +
                 "        }" +
+                "      });" +
+                "      try {" +
+                "        bridge.postMessage(payload);" +
+                "      } catch (err) {" +
+                "        clearTimeout(timer);" +
+                "        window.__drGeminiBridgePending.delete(token);" +
+                "        reject(err);" +
+                "      }" +
+                "    });" +
+                "  };" +
+
+                "  var readSliceAsDataUrl = function(slice) {" +
+                "    return new Promise(function(resolve, reject) {" +
+                "      var reader = new FileReader();" +
+                "      reader.onload = function() {" +
+                "        if (typeof reader.result === 'string') resolve(reader.result);" +
+                "        else reject(new Error('Empty slice'));" +
                 "      };" +
-                "      reader.readAsDataURL(b);" +
-                "    })" +
-                "    .catch(function(e) { console.error('Blob download failed', e); });" +
+                "      reader.onerror = function() {" +
+                "        reject(reader.error || new Error('FileReader error'));" +
+                "      };" +
+                "      reader.readAsDataURL(slice);" +
+                "    });" +
+                "  };" +
+
+                "  var abortTransfer = function() {" +
+                "    try {" +
+                "      if (usePostMessage) {" +
+                "        bridge.postMessage('ABORT\\n' + token);" +
+                "      } else if (typeof bridge.abortBlobSave === 'function') {" +
+                "        bridge.abortBlobSave(token);" +
+                "      }" +
+                "    } catch (e) {}" +
+                "  };" +
+
+                "  try {" +
+                "    fetch('" + safeUrl + "')" +
+                "      .then(function(r) {" +
+                "        if (!r.ok) throw new Error('HTTP ' + r.status);" +
+                "        return r.blob();" +
+                "      })" +
+                "      .then(function(b) {" +
+                "        var mime = (b && b.type) ? String(b.type).replace(/[\\r\\n]+/g, '') : fallbackMime;" +
+                "        var total = (b && typeof b.size === 'number' && isFinite(b.size) && b.size >= 0) ? b.size : 0;" +
+                "        var startPromise = usePostMessage" +
+                "          ? sendPostMsg('BEGIN\\n' + token + '\\n' + total + '\\n' + mime)" +
+                "          : (typeof bridge.beginBlobSave === 'function' && bridge.beginBlobSave(token, String(total), mime)" +
+                "              ? Promise.resolve('OK')" +
+                "              : Promise.reject(new Error('Begin rejected')));" +
+                "        return startPromise.then(function() {" +
+                "          var offset = 0;" +
+                "          var pump = function() {" +
+                "            if (offset >= total) {" +
+                "              return usePostMessage" +
+                "                ? sendPostMsg('FINISH\\n' + token)" +
+                "                : (bridge.finishBlobSave(token) ? Promise.resolve('DONE') : Promise.reject(new Error('Finish failed')));" +
+                "            }" +
+                "            var end = Math.min(offset + CHUNK_SIZE, total);" +
+                "            var slice = b.slice(offset, end);" +
+                "            offset = end;" +
+                "            return readSliceAsDataUrl(slice).then(function(dataUrl) {" +
+                "              if (usePostMessage) {" +
+                "                return sendPostMsg('CHUNK\\n' + token + '\\n' + dataUrl).then(pump);" +
+                "              }" +
+                "              if (!bridge.appendBlobChunk(token, dataUrl)) {" +
+                "                throw new Error('Chunk rejected');" +
+                "              }" +
+                "              return pump();" +
+                "            });" +
+                "          };" +
+                "          return pump();" +
+                "        });" +
+                "      })" +
+                "      .catch(function(e) {" +
+                "        console.error('Blob download failed', e);" +
+                "        abortTransfer();" +
+                "      });" +
+                "    return 'STARTED';" +
+                "  } catch (syncErr) {" +
+                "    console.error('Blob download failed', syncErr);" +
+                "    return 'FAILED';" +
+                "  }" +
                 "})();";
     }
 

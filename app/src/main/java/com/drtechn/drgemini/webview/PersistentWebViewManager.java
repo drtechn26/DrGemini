@@ -4,7 +4,9 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.MutableContextWrapper;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -19,6 +21,7 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -33,11 +36,38 @@ import java.util.Set;
 public final class PersistentWebViewManager {
 
     private static final String TAG = "PersistentWebViewMgr";
-    public static final String GEMINI_URL = "https://gemini.google.com/app";
+    public static final String GEMINI_ORIGIN = "https://gemini.google.com";
+    public static final String GEMINI_URL = GEMINI_ORIGIN + "/app";
+    private static final String BRIDGE_NAME = "DrGeminiBridge";
 
-    private static final WebViewClient DETACHED_CLIENT = new WebViewClient() {
+    private final WebViewClient detachedClient = new WebViewClient() {
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            updateActiveMainFrameUrl(url);
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            super.onPageCommitVisible(view, url);
+            updateActiveMainFrameUrl(url);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            updateActiveMainFrameUrl(url);
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            super.doUpdateVisitedHistory(view, url, isReload);
+            updateActiveMainFrameUrl(url);
+        }
+
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            trustedMainFrameActive = false;
             return true;
         }
     };
@@ -48,6 +78,9 @@ public final class PersistentWebViewManager {
     private MutableContextWrapper contextWrapper;
     private DrGeminiBridge jsBridge;
     private ScriptHandler spoofScriptHandler;
+    private volatile boolean trustedMainFrameActive = false;
+    private boolean webMessageListenerAttached = false;
+    private boolean legacyJsInterfaceAttached = false;
     private boolean initialUrlLoaded = false;
 
     private PersistentWebViewManager() {
@@ -64,6 +97,56 @@ public final class PersistentWebViewManager {
         return sInstance;
     }
 
+    public static boolean isAllowedBridgeOrigin(@Nullable Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        String authority = uri.getAuthority();
+        String encodedAuthority = uri.getEncodedAuthority();
+        String userInfo = uri.getUserInfo();
+        int port = uri.getPort();
+        if (userInfo != null) {
+            return false;
+        }
+        if (authority == null
+                || (!"gemini.google.com".equalsIgnoreCase(authority)
+                && !"gemini.google.com:443".equalsIgnoreCase(authority))) {
+            return false;
+        }
+        if (encodedAuthority != null
+                && !"gemini.google.com".equalsIgnoreCase(encodedAuthority)
+                && !"gemini.google.com:443".equalsIgnoreCase(encodedAuthority)) {
+            return false;
+        }
+        return "https".equalsIgnoreCase(scheme)
+                && "gemini.google.com".equalsIgnoreCase(host)
+                && (port == -1 || port == 443);
+    }
+
+    public static boolean isAllowedBridgeUrl(@Nullable String url) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        try {
+            return isAllowedBridgeOrigin(Uri.parse(url));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static boolean isAllowedBlobUrl(@Nullable String url) {
+        if (url == null || !url.regionMatches(true, 0, "blob:", 0, 5)) {
+            return false;
+        }
+        return isAllowedBridgeUrl(url.substring(5));
+    }
+
+    public void updateActiveMainFrameUrl(@Nullable String url) {
+        this.trustedMainFrameActive = isAllowedBridgeUrl(url);
+    }
+
     @NonNull
     public synchronized PersistentWebView attachOrCreate(
             @NonNull Activity activity,
@@ -77,6 +160,7 @@ public final class PersistentWebViewManager {
         } else if (contextWrapper != null) {
             contextWrapper.setBaseContext(activity);
             applyRuntimePreferences(activity.getApplicationContext(), prefs);
+            updateActiveMainFrameUrl(webView.getUrl());
         }
 
         ViewParent parent = webView.getParent();
@@ -162,9 +246,10 @@ public final class PersistentWebViewManager {
             Log.w(TAG, "WEB_AUTHENTICATION skipped", t);
         }
 
+        Set<String> allowedOrigins = new HashSet<>(Collections.singletonList(GEMINI_ORIGIN));
+
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                Set<String> allowedOrigins = new HashSet<>(Collections.singletonList("https://gemini.google.com"));
                 spoofScriptHandler = WebViewCompat.addDocumentStartJavaScript(
                         wv,
                         SpoofScripts.VISIBILITY_SPOOF_AND_RAF_KEEPALIVE_JS,
@@ -175,8 +260,47 @@ public final class PersistentWebViewManager {
             Log.w(TAG, "DOCUMENT_START_SCRIPT registration failed; fallback JS injection will handle it", t);
         }
 
-        jsBridge = new DrGeminiBridge(appContext);
-        wv.addJavascriptInterface(jsBridge, "DrGeminiBridge");
+        jsBridge = new DrGeminiBridge(appContext, () -> trustedMainFrameActive);
+        boolean scopedBridgeAttached = false;
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                WebViewCompat.addWebMessageListener(
+                        wv,
+                        BRIDGE_NAME,
+                        allowedOrigins,
+                        (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                            if (!isMainFrame || !isAllowedBridgeOrigin(sourceOrigin)) {
+                                return;
+                            }
+                            // getData() melempar IllegalStateException untuk pesan ArrayBuffer;
+                            // protokol bridge hanya memakai string, jadi abaikan tipe lain.
+                            if (message.getType() != WebMessageCompat.TYPE_STRING) {
+                                return;
+                            }
+                            DrGeminiBridge bridge;
+                            synchronized (PersistentWebViewManager.this) {
+                                bridge = jsBridge;
+                            }
+                            if (bridge != null) {
+                                try {
+                                    bridge.handleWebMessage(message.getData(), replyProxy::postMessage);
+                                } catch (Throwable t) {
+                                    Log.w(TAG, "Bridge WebMessage handling failed", t);
+                                }
+                            }
+                        }
+                );
+                webMessageListenerAttached = true;
+                scopedBridgeAttached = true;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "WEB_MESSAGE_LISTENER unavailable; falling back to token-gated JavascriptInterface", t);
+        }
+
+        if (!scopedBridgeAttached) {
+            wv.addJavascriptInterface(jsBridge, BRIDGE_NAME);
+            legacyJsInterfaceAttached = true;
+        }
     }
 
     public synchronized void applyRuntimePreferences(@NonNull Context appContext, @NonNull PrefManager prefs) {
@@ -187,10 +311,25 @@ public final class PersistentWebViewManager {
         UserAgentHelper.applyBrowserIdentity(appContext, webView.getSettings(), prefs.isDesktopModeEnabled());
     }
 
-    public synchronized void saveDataUrlDirectly(String dataUrl, String fileName, String mimeType) {
-        if (jsBridge != null) {
-            jsBridge.saveBase64File(dataUrl, fileName, mimeType);
+    @Nullable
+    public synchronized String authorizeBlobDownload(String fileName, String mimeType) {
+        if (jsBridge == null || !trustedMainFrameActive) {
+            return null;
         }
+        return jsBridge.issueDownloadToken(fileName, mimeType);
+    }
+
+    public synchronized void abortBlobDownload(@Nullable String token) {
+        if (jsBridge != null && token != null) {
+            jsBridge.abortBlobSave(token);
+        }
+    }
+
+    public synchronized boolean saveDataUrlDirectly(String dataUrl, String fileName, String mimeType) {
+        if (jsBridge == null || !trustedMainFrameActive) {
+            return false;
+        }
+        return jsBridge.saveDataUrl(dataUrl, fileName, mimeType);
     }
 
     public synchronized boolean isInitialUrlLoaded() {
@@ -200,6 +339,7 @@ public final class PersistentWebViewManager {
     public synchronized void loadInitialIfNeeded() {
         if (webView != null && !initialUrlLoaded) {
             initialUrlLoaded = true;
+            trustedMainFrameActive = true;
             webView.loadUrl(GEMINI_URL);
         }
     }
@@ -211,7 +351,7 @@ public final class PersistentWebViewManager {
 
     public synchronized void detachForActivityDestroy(@NonNull Activity activity) {
         if (webView == null) return;
-        webView.setWebViewClient(DETACHED_CLIENT);
+        webView.setWebViewClient(detachedClient);
         webView.setWebChromeClient(null);
         webView.setDownloadListener(null);
 
@@ -234,7 +374,9 @@ public final class PersistentWebViewManager {
         destroyPermanently();
         PersistentWebView fresh = attachOrCreate(activity, container, prefs);
         initialUrlLoaded = true;
-        fresh.loadUrl(lastUrl != null && lastUrl.startsWith("https://") ? lastUrl : GEMINI_URL);
+        String targetUrl = lastUrl != null && lastUrl.startsWith("https://") ? lastUrl : GEMINI_URL;
+        updateActiveMainFrameUrl(targetUrl);
+        fresh.loadUrl(targetUrl);
         return fresh;
     }
 
@@ -257,8 +399,21 @@ public final class PersistentWebViewManager {
                 vg.removeView(webView);
             }
             webView.stopLoading();
-            webView.removeJavascriptInterface("DrGeminiBridge");
-            webView.setWebViewClient(DETACHED_CLIENT);
+            if (webMessageListenerAttached) {
+                try {
+                    WebViewCompat.removeWebMessageListener(webView, BRIDGE_NAME);
+                } catch (Throwable ignored) {
+                }
+                webMessageListenerAttached = false;
+            }
+            if (legacyJsInterfaceAttached) {
+                try {
+                    webView.removeJavascriptInterface(BRIDGE_NAME);
+                } catch (Throwable ignored) {
+                }
+                legacyJsInterfaceAttached = false;
+            }
+            webView.setWebViewClient(detachedClient);
             webView.setWebChromeClient(null);
             webView.setDownloadListener(null);
             webView.destroy();
@@ -268,6 +423,7 @@ public final class PersistentWebViewManager {
             jsBridge.shutdown();
             jsBridge = null;
         }
+        trustedMainFrameActive = false;
         contextWrapper = null;
         initialUrlLoaded = false;
     }

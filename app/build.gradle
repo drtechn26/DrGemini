@@ -93,7 +93,6 @@ dependencies {
     implementation libs.androidx.core
     implementation libs.androidx.appcompat
     implementation libs.material
-    implementation libs.androidx.constraintlayout
     implementation libs.androidx.webkit
     implementation libs.androidx.browser
     implementation libs.androidx.core.splashscreen

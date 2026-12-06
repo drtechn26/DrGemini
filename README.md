@@ -70,7 +70,7 @@ For full technical diagrams, data flows, and implementation details, see [docs/A
 - **Passkey / WebAuthn & OAuth Popups:** Enables `WEB_AUTHENTICATION_SUPPORT_FOR_APP` and handles `window.open()` OAuth flows inside an in-app popup `Dialog` WebView.
 - **Smart Host & `intent://` Routing:** Keeps Google auth and asset hosts (`google.com`, `*.google.com`, regional `google.<tld>`, `accounts.youtube.com`, `googleusercontent.com`, `googleapis.com`, `gstatic.com`) in-app while routing external links (plus `play.google.com` and `maps.google.com`) to Chrome Custom Tabs, with `browser_fallback_url` support for `intent://` links.
 - **Authenticated File & ZIP Downloads:** Streams authenticated downloads (such as generated `.zip` archives on `contribution.usercontent.google.com`) directly with WebView `CookieManager` cookies across up to 10 redirects into Android's native **Save As** (`ACTION_CREATE_DOCUMENT`) picker, with `DownloadManager` fallback.
-- **Blob & Data URL Support:** Built-in `@JavascriptInterface` bridge (`DrGeminiBridge`) saves `blob:` and `data:` exports directly to `Downloads/DrGemini/`.
+- **Blob & Data URL Support:** Origin-scoped `WebMessageListener` / token-gated `DrGeminiBridge` streams `blob:` chunks and `data:` exports directly to `Downloads/DrGemini/` without buffering whole files in RAM.
 
 ### Usability & System Integration
 - **Share & Text Selection Target:** Registers `ACTION_SEND` (`text/plain`) and `ACTION_PROCESS_TEXT` (`text/plain`) so you can share or highlight text in any app and send it directly into Gemini's prompt box (and clipboard).
@@ -95,7 +95,7 @@ For full technical diagrams, data flows, and implementation details, see [docs/A
 | Jetpack WebKit | `androidx.webkit:webkit:1.18.0` |
 | AndroidX Browser | `androidx.browser:browser:1.10.0` |
 | Core SplashScreen | `androidx.core:core-splashscreen:1.2.0` |
-| Core / AppCompat / Material / ConstraintLayout | `1.17.0` / `1.7.1` / `1.13.0` / `2.2.1` |
+| Core / AppCompat / Material | `1.17.0` / `1.7.1` / `1.13.0` |
 
 ---
 
@@ -128,14 +128,13 @@ DrGemini/
 |       |       `-- UserAgentHelper.java              # Dynamic Chromium UA & Sec-CH-UA metadata builder
 |       `-- res/
 |           |-- drawable/                             # Flat square UI drawables & Gemini vector icons
-|           |-- drawable-v24/                         # Adaptive foreground launcher drawable
 |           |-- layout/                               # activity_main.xml & bottom_sheet_controls.xml
 |           |-- mipmap-anydpi-v26/                    # Adaptive & monochrome launcher icons
 |           |-- mipmap-{mdpi..xxxhdpi}/               # Raster launcher icon densities
 |           |-- raw/keep_drgemini.xml                 # R8 resource shrinker keep rules
 |           |-- values/                               # Default English strings, light colors & flat themes
 |           |-- values-in/                            # Indonesian strings
-|           |-- values-night/                         # Dark mode colors & night theme
+|           |-- values-night/                         # Dark mode colors (AppTheme is DayNight-based)
 |           `-- xml/                                  # file_paths.xml (FileProvider), backup & data extraction rules
 |-- docs/
 |   |-- ARCHITECTURE.md                               # Deep-dive technical architecture & Mermaid diagrams
